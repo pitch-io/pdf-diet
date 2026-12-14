@@ -7,8 +7,9 @@ import os
 import sys
 
 from . import __version__
+from .metadata import AiAsset, parse_ai_asset
 from .optimizer import declare_srgb, optimize_document
-from .profiles import PROFILES
+from .profiles import PROFILES, Profile
 
 __all__ = [
     "build_parser",
@@ -77,6 +78,14 @@ def build_parser() -> argparse.ArgumentParser:
         "re-encoded, so the output is lossless",
     )
     ap.add_argument(
+        "--ai-asset",
+        action="append",
+        metavar="ID,PAGE,TIMESTAMP",
+        help="an AI-generated image in the document: the caller's asset id, its "
+        "1-based page and its ISO 8601 upload time; repeatable; declared in the "
+        "XMP metadata, also with --srgb-only",
+    )
+    ap.add_argument(
         "-j",
         "--jobs",
         type=_positive_int,
@@ -100,30 +109,30 @@ def main(argv: list[str] | None = None) -> int:
 
     out = args.output or (os.path.splitext(args.input)[0] + ".optimized.pdf")
 
-    if args.srgb_only:
-        return _declare_srgb_only(args, out)
+    # Before any work: a bad record is the caller's mistake, like a bad --quality.
+    try:
+        ai_assets = [parse_ai_asset(text) for text in args.ai_asset or []]
+    except ValueError as exc:
+        print(f"pdf-diet: --ai-asset {exc}", file=sys.stderr)
+        return 2
 
-    profile = PROFILES[args.profile or "web"]()
-    if args.quality is not None:
-        if not 0.0 <= args.quality <= 1.0:
-            print("pdf-diet: --quality must be between 0 and 1", file=sys.stderr)
-            return 2
-        profile.compression_quality = args.quality
-    if args.dpi is not None:
-        if args.dpi <= 0:
-            print("pdf-diet: --dpi must be positive", file=sys.stderr)
-            return 2
-        profile.resolution_dpi = args.dpi
-    if args.no_crop:
-        profile.crop_to_visible = False
-    if args.progressive:
-        profile.progressive_jpeg = True
-    if args.srgb:
-        profile.declare_srgb = True
+    if args.srgb_only:
+        return _declare_srgb_only(args, out, ai_assets)
+
+    try:
+        profile = _profile(args)
+    except ValueError as exc:
+        print(f"pdf-diet: {exc}", file=sys.stderr)
+        return 2
 
     try:
         result = optimize_document(
-            args.input, out, profile, verbose=args.verbose, workers=args.jobs
+            args.input,
+            out,
+            profile,
+            verbose=args.verbose,
+            workers=args.jobs,
+            ai_assets=ai_assets,
         )
     except Exception as exc:  # pragma: no cover
         print(f"pdf-diet: failed to optimize {args.input}: {exc}", file=sys.stderr)
@@ -131,6 +140,26 @@ def main(argv: list[str] | None = None) -> int:
 
     _report(result)
     return 0
+
+
+def _profile(args: argparse.Namespace) -> Profile:
+    """The profile the compression options describe; ``ValueError`` names a bad one."""
+    profile = PROFILES[args.profile or "web"]()
+    if args.quality is not None:
+        if not 0.0 <= args.quality <= 1.0:
+            raise ValueError("--quality must be between 0 and 1")
+        profile.compression_quality = args.quality
+    if args.dpi is not None:
+        if args.dpi <= 0:
+            raise ValueError("--dpi must be positive")
+        profile.resolution_dpi = args.dpi
+    if args.no_crop:
+        profile.crop_to_visible = False
+    if args.progressive:
+        profile.progressive_jpeg = True
+    if args.srgb:
+        profile.declare_srgb = True
+    return profile
 
 
 #: Options that only mean something when compressing.
@@ -144,7 +173,7 @@ _COMPRESSION_OPTIONS = {
 }
 
 
-def _declare_srgb_only(args: argparse.Namespace, out: str) -> int:
+def _declare_srgb_only(args: argparse.Namespace, out: str, ai_assets: list[AiAsset]) -> int:
     # Refused rather than ignored, so a caller cannot believe it compressed.
     given = [
         flag
@@ -156,7 +185,7 @@ def _declare_srgb_only(args: argparse.Namespace, out: str) -> int:
         return 2
 
     try:
-        result = declare_srgb(args.input, out, verbose=args.verbose)
+        result = declare_srgb(args.input, out, verbose=args.verbose, ai_assets=ai_assets)
     except Exception as exc:  # pragma: no cover
         print(f"pdf-diet: failed to declare sRGB for {args.input}: {exc}", file=sys.stderr)
         return 1
@@ -169,6 +198,8 @@ def _report(result) -> None:
     print(result)
     if result.srgb_skipped:
         print(f"pdf-diet: sRGB not declared: {result.srgb_skipped}", file=sys.stderr)
+    if result.ai_assets_skipped:
+        print(f"pdf-diet: AI assets not declared: {result.ai_assets_skipped}", file=sys.stderr)
 
 
 if __name__ == "__main__":

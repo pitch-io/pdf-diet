@@ -4,6 +4,20 @@ All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - unreleased
+
+### Added
+- `--ai-asset ID,PAGE,TIMESTAMP`, repeatable, declares the AI-generated
+  images a document contains in its XMP metadata:
+  `Iptc4xmpExt:DigitalSourceType` set to
+  `compositeWithTrainedAlgorithmicMedia`, plus a `pitchai:assets` bag with
+  one struct per image (the caller's asset id, its page, its upload time).
+  Allowed with `--srgb-only`, which stays lossless. Python: `ai_assets=` on
+  `optimize_document()` and `declare_srgb()`, `pdfdiet.AiAsset`,
+  `pdfdiet.parse_ai_asset()`, `pdfdiet.declare_ai_assets(pdf, assets)` on an
+  open `Pdf`; `Result.ai_assets_declared` and `Result.ai_assets_skipped`. As
+  with sRGB, a failed declaration is reported and never fails the run.
+
 ## [1.3.0] - 2026-10-05
 
 ### Fixed

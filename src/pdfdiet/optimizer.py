@@ -21,6 +21,7 @@ from .images import (
     reduce_complexity,
     set_image,
 )
+from .metadata import AiAsset, declare_ai_assets
 from .parallel import Pool, available_cpus
 from .profiles import Profile, Web
 from .srgb import tag_srgb
@@ -61,6 +62,10 @@ class Result:
     srgb_tagged: bool = False
     #: Why ``declare_srgb`` was requested but not applied, else None.
     srgb_skipped: str | None = None
+    #: AI-generated images declared in the XMP metadata.
+    ai_assets_declared: int = 0
+    #: Why ``ai_assets`` were given but not declared, else None.
+    ai_assets_skipped: str | None = None
     #: Wall-clock seconds per top-level phase, in the order they ran. These
     #: add up to the run's total.
     timings: dict[str, float] = field(default_factory=dict)
@@ -277,8 +282,18 @@ class Optimizer:
             result.srgb_skipped = str(exc) or type(exc).__name__
             self._log(f"  sRGB declaration skipped: {result.srgb_skipped}")
 
-    def declare_srgb(self, in_path, out_path) -> Result:
-        """Write ``in_path`` to ``out_path`` with only the sRGB declaration added.
+    def _declare_ai_assets(self, pdf, ai_assets: list[AiAsset], result: Result) -> None:
+        """Declare ``ai_assets`` in the XMP, recording a failure on
+        ``result`` rather than raising."""
+        try:
+            result.ai_assets_declared = declare_ai_assets(pdf, ai_assets)
+        except Exception as exc:
+            result.ai_assets_skipped = str(exc) or type(exc).__name__
+            self._log(f"  AI assets declaration skipped: {result.ai_assets_skipped}")
+
+    def declare_srgb(self, in_path, out_path, ai_assets: list[AiAsset] | None = None) -> Result:
+        """Write ``in_path`` to ``out_path`` with the sRGB declaration added,
+        and the AI assets declaration when ``ai_assets`` is given.
 
         Lossless: no image is touched, nothing is pruned or deduplicated, and
         existing streams keep their encoding. For callers that want the colour
@@ -295,14 +310,27 @@ class Optimizer:
         with pdf:
             with result.timed("srgb"):
                 self._declare_srgb(pdf, result)
+            if ai_assets:
+                with result.timed("ai-assets"):
+                    self._declare_ai_assets(pdf, ai_assets, result)
             with result.timed("save"):
                 pdf.save(out_path)
         result.after_bytes = os.path.getsize(out_path)
         self._log(result.timing_report())
         return result
 
-    def optimize_document(self, in_path, out_path, profile: Profile | None = None) -> Result:
-        """Optimize ``in_path`` into ``out_path``. Returns a :class:`Result`."""
+    def optimize_document(
+        self,
+        in_path,
+        out_path,
+        profile: Profile | None = None,
+        ai_assets: list[AiAsset] | None = None,
+    ) -> Result:
+        """Optimize ``in_path`` into ``out_path``. Returns a :class:`Result`.
+
+        ``ai_assets`` lists the AI-generated images to declare in the XMP
+        metadata; see :mod:`pdfdiet.metadata`.
+        """
         profile = profile or Web()
         result = Result(
             input_path=str(in_path),
@@ -319,7 +347,7 @@ class Optimizer:
             with result.timed("open"):
                 pdf = pikepdf.open(in_path)
             try:
-                return self._optimize(pdf, pool, out_path, profile, result)
+                return self._optimize(pdf, pool, out_path, profile, result, ai_assets)
             finally:
                 pdf.close()
 
@@ -465,7 +493,15 @@ class Optimizer:
             f"{result.images[-1].seconds:>7.2f}s{tag}"
         )
 
-    def _optimize(self, pdf, pool: Pool, out_path, profile: Profile, result: Result) -> Result:
+    def _optimize(
+        self,
+        pdf,
+        pool: Pool,
+        out_path,
+        profile: Profile,
+        result: Result,
+        ai_assets: list[AiAsset] | None,
+    ) -> Result:
         with result.timed("scan"):
             placements = scan_placements(pdf)
         adjust: dict[tuple, tuple] = {}
@@ -493,6 +529,11 @@ class Optimizer:
             # profile already in the file.
             with result.timed("srgb"):
                 self._declare_srgb(pdf, result)
+        # After prune too: remove_metadata, on in both stock profiles, deletes
+        # /Metadata.
+        if ai_assets:
+            with result.timed("ai-assets"):
+                self._declare_ai_assets(pdf, ai_assets, result)
         with result.timed("dedupe"):
             result.merged_objects = dedupe(pdf)
         if result.merged_objects:
@@ -518,11 +559,16 @@ def optimize_document(
     profile: Profile | None = None,
     verbose: bool = False,
     workers: int | None = None,
+    ai_assets: list[AiAsset] | None = None,
 ) -> Result:
     """Convenience wrapper around :class:`Optimizer`."""
-    return Optimizer(verbose=verbose, workers=workers).optimize_document(in_path, out_path, profile)
+    return Optimizer(verbose=verbose, workers=workers).optimize_document(
+        in_path, out_path, profile, ai_assets
+    )
 
 
-def declare_srgb(in_path, out_path, verbose: bool = False) -> Result:
+def declare_srgb(
+    in_path, out_path, verbose: bool = False, ai_assets: list[AiAsset] | None = None
+) -> Result:
     """Convenience wrapper around :meth:`Optimizer.declare_srgb`."""
-    return Optimizer(verbose=verbose).declare_srgb(in_path, out_path)
+    return Optimizer(verbose=verbose).declare_srgb(in_path, out_path, ai_assets)
