@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/1.1.0/);
 versioning follows [Semantic Versioning](https://semver.org/).
 
-## [1.4.0] - unreleased
+## [1.4.0] - 2026-12-16
 
 ### Added
 - `--ai-asset ID,PAGE,TIMESTAMP`, repeatable, declares the AI-generated
