@@ -76,6 +76,9 @@ src/pdfdiet/
   parallel.py    Lambda-safe process pool (Process + Pipe only).
   srgb.py        Opt-in sRGB declaration: output intent + /DefaultRGB.
                  Python twin of pitch-app's backend.integration.pdf-srgb.
+  metadata.py    Opt-in AI assets declaration in the XMP packet, written
+                 with lxml: pikepdf's metadata API flattens arrays of
+                 structs, and the declaration is one struct per image.
   optimizer.py   Orchestration.  -> Optimizer.optimize_document()
                  Parent decodes and writes back; _process() runs in workers.
   cli.py         Argument parsing.
@@ -132,6 +135,9 @@ These are load-bearing. Tests enforce all of them.
 9. **Output does not depend on the worker count.** Results arrive in
    completion order; `result.images` is re-sorted into document order, and
    any search heuristic must be fixed, not learned during a run.
+10. **The AI assets declaration runs after `prune`.** `remove_metadata`, on
+    in both stock profiles, deletes `/Metadata`, so written earlier it would
+    be gone. It never fails the run, and a second run leaves one declaration.
 
 ## Hazards
 

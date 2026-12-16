@@ -50,8 +50,8 @@ The complete command is:
 
 ```text
 pdf-diet [-p PROFILE] [-q 0..1] [-d DPI] [--no-crop] [--progressive] [--srgb]
-         [-j N] [-v] input [output]
-pdf-diet --srgb-only [-v] input [output]
+         [--ai-asset ID,PAGE,TIMESTAMP ...] [-j N] [-v] input [output]
+pdf-diet --srgb-only [--ai-asset ID,PAGE,TIMESTAMP ...] [-v] input [output]
 ```
 
 | Option | Default | Description |
@@ -65,6 +65,7 @@ pdf-diet --srgb-only [-v] input [output]
 | `--progressive` | off | Write progressive JPEGs. This usually saves a few percent, but is not covered by PDF's baseline-JPEG wording. |
 | `--srgb` | off | Declare the document's colours as sRGB. See [Colour](#colour). |
 | `--srgb-only` | off | Declare the colours as sRGB and compress nothing. Cannot be combined with the compression options above. See [Colour](#colour). |
+| `--ai-asset` | none | An AI-generated image in the document: the caller's asset id, its 1-based page and its ISO 8601 upload time; repeatable. Declared in the XMP metadata. Allowed with `--srgb-only`. See [AI-generated images](#ai-generated-images). |
 | `-j`, `--jobs` | usable CPUs | Number of processes encoding images. `1` runs everything in one process. See [Performance](#performance). |
 | `-v`, `--verbose` | off | Report what happened to each image, and how long each phase took. |
 | `--version` | — | Print the installed version. |
@@ -138,6 +139,44 @@ declaration without compressing: no image is re-encoded, nothing is pruned or
 deduplicated, and existing streams keep their encoding. Use it for exports
 that must stay at full resolution. The output is slightly larger than the
 input, by the size of the profile.
+
+### AI-generated images
+
+The EU AI Act asks for AI-generated content to be marked in a machine-readable
+way. Generated images arrive with C2PA manifests, but print-to-PDF re-encodes
+every image and drops them. `--ai-asset ID,PAGE,TIMESTAMP`, repeatable (or
+`ai_assets=` with `AiAsset` records on `optimize_document()` and
+`declare_srgb()`, or `pdfdiet.declare_ai_assets(pdf, assets)` on an open
+`pikepdf.Pdf`) writes a document-level declaration into the catalog's XMP
+metadata instead:
+
+- `Iptc4xmpExt:DigitalSourceType` set to
+  `http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia`,
+  the IPTC vocabulary that C2PA and the model providers use. The document is
+  a composite containing generated images, not a generated image itself.
+- `pitchai:assets` (namespace `http://ns.pitch.com/ai-media/1.0/`), an
+  `rdf:Bag` with one struct per image: `assetId`, the caller's id, which its
+  own records resolve to the model and the operation; `page`, 1-based; and
+  `uploadedAt`, an ISO 8601 time.
+
+```bash
+pdf-diet deck.pdf out.pdf --srgb-only \
+  --ai-asset 6a2b6d3e-4f50-4b6c-8d7e-8f9a0b1c2d04,3,2026-12-01T10:00:00Z
+```
+
+A record with a blank id, a page that is not a positive integer or a
+timestamp that is not ISO 8601 exits with status 2 before any work. No
+records declares nothing. An existing XMP packet is kept and the declaration
+added to it; a repeated run replaces the previous declaration. A packet that
+does not parse as XMP, or has a DTD, is replaced as a whole. A page the
+document does not have is reported and nothing is declared. It is applied
+after the profile's removals, so it survives `remove_metadata`, and is
+lossless under `--srgb-only`. As with sRGB, a declaration that fails is
+reported on stderr (`pdf-diet: AI assets not declared: …`) and in the
+result's `ai_assets_skipped`, and the file is still written.
+
+`exiftool -X -struct out.pdf` shows the declaration; the packet is stored
+uncompressed, so a byte search finds it too.
 
 ## Python API
 

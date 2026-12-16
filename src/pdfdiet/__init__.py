@@ -13,14 +13,16 @@ no Ghostscript, no MuPDF, nothing AGPL.
     in.pdf: 26.41 MB -> out.pdf: 0.89 MB (29.7x smaller, 96.6% saved)
 """
 
+from .metadata import AiAsset, declare_ai_assets, parse_ai_asset
 from .optimizer import ImageResult, Optimizer, Result, declare_srgb, optimize_document
 from .profiles import PROFILES, MinimalFileSize, Profile, RemovalOptions, Web
 from .srgb import ForeignOutputIntent, tag_srgb
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 __all__ = [
     "PROFILES",
+    "AiAsset",
     "ForeignOutputIntent",
     "ImageResult",
     "MinimalFileSize",
@@ -30,7 +32,9 @@ __all__ = [
     "Result",
     "Web",
     "__version__",
+    "declare_ai_assets",
     "declare_srgb",
     "optimize_document",
+    "parse_ai_asset",
     "tag_srgb",
 ]
